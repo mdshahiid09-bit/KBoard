@@ -7,9 +7,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -38,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -82,50 +86,58 @@ fun HomeScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("KBoard", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
 
-        // Status cards
         StatusCard(
             title = "Keyboard Enabled",
-            subtitle = if (isEnabled) "Active in system settings" else "Tap to enable in Android settings",
+            subtitle = if (isEnabled) "Active in system settings" else "Enable in Android settings",
             ok = isEnabled,
-            actionLabel = if (isEnabled) null else "Enable",
+            actionLabel = if (isEnabled) "Active" else "Enable",
+            actionEnabled = !isEnabled,
             onAction = { ImeStatusHelper.openInputMethodSettings(context) }
         )
         StatusCard(
             title = "Default Keyboard",
-            subtitle = if (isDefault) "KBoard is your active keyboard" else "Tap to switch default keyboard",
+            subtitle = if (isDefault) "KBoard is active everywhere" else "Switch to KBoard as default",
             ok = isDefault,
-            actionLabel = if (isDefault) null else "Switch",
+            actionLabel = if (isDefault) "Default" else "Switch",
+            actionEnabled = !isDefault,
             onAction = { ImeStatusHelper.showInputMethodPicker(context) }
         )
         StatusCard(
-            title = "AI Provider (${settings.ai.activeProvider.displayName})",
-            subtitle = if (aiConnected) "API key configured & encrypted" else "Add an API key to unlock AI tools",
+            title = "AI (${settings.ai.activeProvider.displayName})",
+            subtitle = if (aiConnected) "API key saved & encrypted" else "Add key to enable AI tools",
             ok = aiConnected,
-            actionLabel = if (aiConnected) "Manage" else "Set Key",
+            actionLabel = if (aiConnected) "Config" else "Set Key",
+            actionEnabled = true,
             onAction = onOpenAiSettings
         )
 
-        // Quick actions
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(onClick = onOpenPlayground, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+            Button(
+                onClick = onOpenPlayground,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f).height(48.dp)
+            ) {
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("AI Playground")
+                Text("AI Playground", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            OutlinedButton(onClick = onOpenWizard, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+            OutlinedButton(
+                onClick = onOpenWizard,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f).height(48.dp)
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Setup Wizard")
+                Text("Setup Wizard", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
 
-        // Try Keyboard field
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Keyboard, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(8.dp))
@@ -134,15 +146,14 @@ fun HomeScreen(
                 OutlinedTextField(
                     value = tryText,
                     onValueChange = { tryText = it },
-                    placeholder = { Text("Tap here to test typing, Hinglish suggestions & AI toolbar…") },
+                    placeholder = { Text("Tap here to test typing, spacebar & AI translate…") },
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
         }
 
-        // Quick toggles
-        Card(modifier = Modifier.fillMaxWidth()) {
+        Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Quick Toggles", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 QuickToggleRow("Incognito Mode", settings.privacy.incognitoMode) { v ->
@@ -167,11 +178,13 @@ private fun StatusCard(
     title: String,
     subtitle: String,
     ok: Boolean,
-    actionLabel: String?,
+    actionLabel: String,
+    actionEnabled: Boolean,
     onAction: () -> Unit
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 74.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (ok) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
             else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f)
@@ -180,7 +193,7 @@ private fun StatusCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -188,16 +201,23 @@ private fun StatusCard(
                 Icon(
                     imageVector = if (ok) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
                     contentDescription = null,
-                    tint = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                    tint = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(24.dp)
                 )
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text(title, fontWeight = FontWeight.SemiBold)
-                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            if (actionLabel != null) {
-                OutlinedButton(onClick = onAction) { Text(actionLabel) }
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(
+                onClick = onAction,
+                enabled = actionEnabled,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.width(92.dp).height(38.dp)
+            ) {
+                Text(actionLabel, maxLines = 1, style = MaterialTheme.typography.labelMedium)
             }
         }
     }

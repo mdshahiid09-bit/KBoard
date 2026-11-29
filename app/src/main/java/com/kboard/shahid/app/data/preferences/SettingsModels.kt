@@ -4,9 +4,9 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 enum class KeyboardHeight(val label: String, val keyHeightDp: Int) {
-    SMALL("Small", 42),
-    MEDIUM("Medium", 50),
-    LARGE("Large", 58)
+    SMALL("Small", 38),
+    MEDIUM("Medium", 44),
+    LARGE("Large", 50)
 }
 
 @Serializable
@@ -59,9 +59,9 @@ enum class SoundPack(val label: String) {
 
 @Serializable
 enum class AiProviderType(val displayName: String, val defaultBaseUrl: String, val defaultModel: String) {
-    GEMINI("Gemini", "https://generativelanguage.googleapis.com/v1beta", "gemini-2.0-flash"),
+    GEMINI("Gemini", "https://generativelanguage.googleapis.com/v1beta", "gemini-2.5-flash"),
     GROQ("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
-    OPENROUTER("OpenRouter", "https://openrouter.ai/api/v1", "google/gemini-2.0-flash-001"),
+    OPENROUTER("OpenRouter", "https://openrouter.ai/api/v1", "google/gemini-2.5-flash"),
     CUSTOM("Custom", "", "")
 }
 
@@ -142,7 +142,7 @@ data class AiSettings(
     val manualModels: Map<String, String> = emptyMap(),
     val customProviders: List<CustomProviderConfig> = emptyList(),
     val temperature: Float = 0.4f,
-    val maxTokens: Int = 512,
+    val maxTokens: Int = 1024,
     val translateTarget: TranslateLanguage = TranslateLanguage.ENGLISH,
     val hindiScript: HindiScript = HindiScript.DEVANAGARI,
     val keepChatHistory: Boolean = false

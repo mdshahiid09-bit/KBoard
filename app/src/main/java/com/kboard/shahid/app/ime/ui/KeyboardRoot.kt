@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -99,7 +100,8 @@ fun KeyboardRoot(
                 .fillMaxWidth()
                 .then(bgModifier)
                 .then(rgbModifier)
-                .animateContentSize()
+                .navigationBarsPadding()
+            .animateContentSize()
         ) {
             // Optional Custom Photo Background with blur + dim
             val photoUri = state.settings.theme.customPhotoUri

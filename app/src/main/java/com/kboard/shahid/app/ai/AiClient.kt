@@ -10,6 +10,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -64,14 +65,23 @@ abstract class BaseOkHttpAiClient(protected val httpClient: OkHttpClient) : AiCl
         throw lastEx ?: IOException("Network request failed")
     }
 
+    protected fun extractApiErrorMessage(body: String): String {
+        return runCatching {
+            val obj = json.parseToJsonElement(body).jsonObject
+            obj["error"]?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull
+                ?: obj["message"]?.jsonPrimitive?.contentOrNull
+        }.getOrNull()?.take(160) ?: body.take(140).replace("\n", " ")
+    }
+
     protected fun mapHttpError(code: Int, body: String): AiError {
-        val snippet = body.take(180).replace("\n", " ")
+        val detail = extractApiErrorMessage(body)
         return when (code) {
+            400 -> AiError(AiErrorType.UNKNOWN, "Bad request (400): $detail")
             401, 403 -> AiError(AiErrorType.INVALID_KEY, "Invalid API key ($code). Check your key in AI settings.")
-            404 -> AiError(AiErrorType.MODEL_NOT_FOUND, "Model not found ($code). Pick or type a valid model ID.")
-            429 -> AiError(AiErrorType.RATE_LIMITED, "Rate limit reached (429). Wait a moment or switch provider.")
+            404 -> AiError(AiErrorType.MODEL_NOT_FOUND, "Model not found (404). Try gemini-2.5-flash or fetch models.")
+            429 -> AiError(AiErrorType.RATE_LIMITED, "Rate limit reached (429). Wait a moment or switch model/provider.")
             in 500..599 -> AiError(AiErrorType.SERVER_ERROR, "Provider server error ($code). Try again shortly.")
-            else -> AiError(AiErrorType.UNKNOWN, "Request failed ($code): $snippet")
+            else -> AiError(AiErrorType.UNKNOWN, "Error ($code): $detail")
         }
     }
 }
@@ -88,7 +98,7 @@ class GeminiClient(httpClient: OkHttpClient) : BaseOkHttpAiClient(httpClient) {
                 AiError(AiErrorType.MISSING_KEY, "No Gemini API key set. Tap Fix to add one.")
             )
         }
-        val model = config.modelId.removePrefix("models/").ifBlank { AiProviderType.GEMINI.defaultModel }
+        val model = config.modelId.trim().removePrefix("models/").ifBlank { AiProviderType.GEMINI.defaultModel }
         val url = "${config.baseUrl.trimEnd('/')}/models/$model:generateContent"
 
         val payload = buildJsonObject {
@@ -111,13 +121,19 @@ class GeminiClient(httpClient: OkHttpClient) : BaseOkHttpAiClient(httpClient) {
             })
             put("generationConfig", buildJsonObject {
                 put("temperature", config.temperature.toDouble())
-                put("maxOutputTokens", config.maxTokens)
+                put("maxOutputTokens", config.maxTokens.coerceAtLeast(256))
+                // Disable thinking tokens on Gemini 2.5 Flash/Lite for instant keyboard responses
+                if (model.startsWith("gemini-2.5-flash")) {
+                    put("thinkingConfig", buildJsonObject {
+                        put("thinkingBudget", 0)
+                    })
+                }
             })
         }
 
         val req = Request.Builder()
             .url(url)
-            .header("x-goog-api-key", config.apiKey)
+            .header("x-goog-api-key", config.apiKey.trim())
             .post(payload.toString().toRequestBody(jsonMediaType))
             .build()
 
@@ -130,19 +146,23 @@ class GeminiClient(httpClient: OkHttpClient) : BaseOkHttpAiClient(httpClient) {
             }
             val root = json.parseToJsonElement(body).jsonObject
             val candidates = root["candidates"]?.jsonArray
-            val text = candidates?.firstOrNull()
-                ?.jsonObject?.get("content")
-                ?.jsonObject?.get("parts")
-                ?.jsonArray?.mapNotNull { it.jsonObject["text"]?.jsonPrimitive?.contentOrNull }
-                ?.joinToString("")
-                ?.trim()
-            if (text.isNullOrEmpty()) {
-                AiResult.Failure(AiError(AiErrorType.UNKNOWN, "Empty response from Gemini."))
+            val firstCandidate = candidates?.firstOrNull()?.jsonObject
+            val parts = firstCandidate?.get("content")?.jsonObject?.get("parts")?.jsonArray.orEmpty()
+            val text = parts
+                .filter { it.jsonObject["thought"]?.jsonPrimitive?.booleanOrNull != true }
+                .mapNotNull { it.jsonObject["text"]?.jsonPrimitive?.contentOrNull }
+                .joinToString("")
+                .trim()
+            if (text.isEmpty()) {
+                val blockReason = root["promptFeedback"]?.jsonObject?.get("blockReason")?.jsonPrimitive?.contentOrNull
+                val finishReason = firstCandidate?.get("finishReason")?.jsonPrimitive?.contentOrNull
+                val reason = blockReason ?: finishReason ?: "Empty response"
+                AiResult.Failure(AiError(AiErrorType.UNKNOWN, "Gemini returned no text ($reason)."))
             } else {
                 AiResult.Success(text, latency)
             }
         } catch (e: IOException) {
-            AiResult.Failure(AiError(AiErrorType.NETWORK_ERROR, "Network error: ${e.message ?: "check connection"}", false))
+            AiResult.Failure(AiError(AiErrorType.NETWORK_ERROR, "Network error: ${e.message ?: "check internet"}", false))
         } catch (e: Exception) {
             AiResult.Failure(AiError(AiErrorType.UNKNOWN, "Parse error: ${e.message ?: "unexpected response"}"))
         }
@@ -150,12 +170,12 @@ class GeminiClient(httpClient: OkHttpClient) : BaseOkHttpAiClient(httpClient) {
 
     override suspend fun fetchModels(config: AiRequestConfig): AiResult<List<AiModelInfo>> = withContext(Dispatchers.IO) {
         if (config.apiKey.isBlank()) {
-            return@withContext AiResult.Failure(AiError(AiErrorType.MISSING_KEY, "Enter your Gemini API key first."))
+            return@withContext AiResult.Failure(AiError(AiErrorType.MISSING_KEY, "Enter & save your Gemini API key first."))
         }
-        val url = "${config.baseUrl.trimEnd('/')}/models"
+        val url = "${config.baseUrl.trimEnd('/')}/models?pageSize=100"
         val req = Request.Builder()
             .url(url)
-            .header("x-goog-api-key", config.apiKey)
+            .header("x-goog-api-key", config.apiKey.trim())
             .get()
             .build()
         try {
@@ -172,7 +192,7 @@ class GeminiClient(httpClient: OkHttpClient) : BaseOkHttpAiClient(httpClient) {
                 val id = rawName.removePrefix("models/")
                 val display = obj["displayName"]?.jsonPrimitive?.contentOrNull ?: id
                 AiModelInfo(id = id, displayName = "$display ($id)")
-            }.sortedBy { it.id }
+            }.sortedByDescending { it.id.contains("2.5-flash") }
             AiResult.Success(models)
         } catch (e: IOException) {
             AiResult.Failure(AiError(AiErrorType.NETWORK_ERROR, "Network error: ${e.message ?: "offline"}", false))
@@ -201,15 +221,15 @@ class OpenAiCompatibleClient(httpClient: OkHttpClient) : BaseOkHttpAiClient(http
         }
         if (config.modelId.isBlank()) {
             return@withContext AiResult.Failure(
-                AiError(AiErrorType.MODEL_NOT_FOUND, "No model selected. Fetch models or enter a Model ID.")
+                AiError(AiErrorType.MODEL_NOT_FOUND, "No model selected. Pick a preset or enter a Model ID.")
             )
         }
 
         val url = "${config.baseUrl.trimEnd('/')}/chat/completions"
         val payload = buildJsonObject {
-            put("model", config.modelId)
+            put("model", config.modelId.trim())
             put("temperature", config.temperature.toDouble())
-            put("max_tokens", config.maxTokens)
+            put("max_tokens", config.maxTokens.coerceAtLeast(128))
             put("messages", buildJsonArray {
                 if (systemPrompt.isNotBlank()) {
                     add(buildJsonObject {
@@ -228,7 +248,7 @@ class OpenAiCompatibleClient(httpClient: OkHttpClient) : BaseOkHttpAiClient(http
 
         val builder = Request.Builder()
             .url(url)
-            .header("Authorization", "Bearer ${config.apiKey}")
+            .header("Authorization", "Bearer ${config.apiKey.trim()}")
             .post(payload.toString().toRequestBody(jsonMediaType))
 
         if (config.providerType == AiProviderType.OPENROUTER) {
@@ -255,7 +275,7 @@ class OpenAiCompatibleClient(httpClient: OkHttpClient) : BaseOkHttpAiClient(http
                 AiResult.Success(content, latency)
             }
         } catch (e: IOException) {
-            AiResult.Failure(AiError(AiErrorType.NETWORK_ERROR, "Network error: ${e.message ?: "check connection"}", false))
+            AiResult.Failure(AiError(AiErrorType.NETWORK_ERROR, "Network error: ${e.message ?: "check internet"}", false))
         } catch (e: Exception) {
             AiResult.Failure(AiError(AiErrorType.UNKNOWN, "Parse error: ${e.message ?: "unexpected response"}"))
         }
@@ -263,7 +283,7 @@ class OpenAiCompatibleClient(httpClient: OkHttpClient) : BaseOkHttpAiClient(http
 
     override suspend fun fetchModels(config: AiRequestConfig): AiResult<List<AiModelInfo>> = withContext(Dispatchers.IO) {
         if (config.apiKey.isBlank()) {
-            return@withContext AiResult.Failure(AiError(AiErrorType.MISSING_KEY, "Enter an API key first."))
+            return@withContext AiResult.Failure(AiError(AiErrorType.MISSING_KEY, "Enter & save your API key first."))
         }
         if (config.baseUrl.isBlank()) {
             return@withContext AiResult.Failure(AiError(AiErrorType.UNKNOWN, "Enter a Base URL first."))
@@ -271,7 +291,7 @@ class OpenAiCompatibleClient(httpClient: OkHttpClient) : BaseOkHttpAiClient(http
         val url = "${config.baseUrl.trimEnd('/')}/models"
         val builder = Request.Builder()
             .url(url)
-            .header("Authorization", "Bearer ${config.apiKey}")
+            .header("Authorization", "Bearer ${config.apiKey.trim()}")
             .get()
         if (config.providerType == AiProviderType.OPENROUTER) {
             builder.header("HTTP-Referer", "https://kboard.shahid.app")
@@ -360,8 +380,8 @@ class AiProviderRouter(
 
     suspend fun testConnection(config: AiRequestConfig): AiResult<String> =
         clientFor(config.providerType).complete(
-            config = config.copy(maxTokens = 32, temperature = 0.0f),
-            systemPrompt = "Reply with only the single word: OK",
+            config = config.copy(maxTokens = 256, temperature = 0.0f),
+            systemPrompt = "Reply with only the word OK.",
             messages = listOf(AiMessage("user", "Ping"))
         )
 }

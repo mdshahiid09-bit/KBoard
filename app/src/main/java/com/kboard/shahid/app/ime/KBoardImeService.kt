@@ -11,7 +11,6 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.view.View
-import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -79,8 +78,6 @@ class KBoardImeService :
         clipboardManager = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
     }
 
-    override fun onEvaluateFullscreenMode(): Boolean = false
-
     override fun onCreateInputView(): View {
         val decorView = window?.window?.decorView
         if (decorView != null) {
@@ -91,10 +88,6 @@ class KBoardImeService :
 
         val container = (application as KBoardApplication).container
         return ComposeView(this).apply {
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
                 KeyboardRoot(

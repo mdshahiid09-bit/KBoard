@@ -67,16 +67,9 @@ object KeyboardLayoutData {
         if (showNumberRow) rows.add(numberRow)
         rows.add(
             listOf(
-                charKey("q", if (showNumberRow) null else "1"),
-                charKey("w", if (showNumberRow) null else "2"),
-                charKey("e", if (showNumberRow) null else "3"),
-                charKey("r", if (showNumberRow) null else "4"),
-                charKey("t", if (showNumberRow) null else "5"),
-                charKey("y", if (showNumberRow) null else "6"),
-                charKey("u", if (showNumberRow) null else "7"),
-                charKey("i", if (showNumberRow) null else "8"),
-                charKey("o", if (showNumberRow) null else "9"),
-                charKey("p", if (showNumberRow) null else "0")
+                charKey("q", "1"), charKey("w", "2"), charKey("e", "3"), charKey("r", "4"),
+                charKey("t", "5"), charKey("y", "6"), charKey("u", "7"), charKey("i", "8"),
+                charKey("o", "9"), charKey("p", "0")
             )
         )
         rows.add(

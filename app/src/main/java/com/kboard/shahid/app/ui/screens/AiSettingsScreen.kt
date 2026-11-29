@@ -2,7 +2,6 @@ package com.kboard.shahid.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,12 +14,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -29,7 +26,6 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -54,7 +50,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kboard.shahid.app.AppContainer
 import com.kboard.shahid.app.ai.AiModelInfo
@@ -67,13 +62,6 @@ import com.kboard.shahid.app.data.preferences.TranslateLanguage
 import kotlinx.coroutines.launch
 import java.util.UUID
 
-private fun recommendedModelsFor(provider: AiProviderType): List<String> = when (provider) {
-    AiProviderType.GEMINI -> listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro")
-    AiProviderType.GROQ -> listOf("llama-3.3-70b-versatile", "llama-3.1-8b-instant")
-    AiProviderType.OPENROUTER -> listOf("google/gemini-2.5-flash", "openai/gpt-4o-mini")
-    AiProviderType.CUSTOM -> emptyList()
-}
-
 @Composable
 fun AiSettingsScreen(
     container: AppContainer,
@@ -85,7 +73,6 @@ fun AiSettingsScreen(
     val activeKeyId = ai.activeProviderKeyId()
 
     var apiKeyField by remember(activeKeyId) { mutableStateOf("") }
-    var keySavedNotice by remember(activeKeyId) { mutableStateOf<String?>(null) }
     var showApiKey by remember { mutableStateOf(false) }
     var manualModelField by remember(activeKeyId) { mutableStateOf(ai.manualModels[activeKeyId].orEmpty()) }
     var fetchedModels by remember(activeKeyId) { mutableStateOf<List<AiModelInfo>>(emptyList()) }
@@ -93,12 +80,10 @@ fun AiSettingsScreen(
     var modelMenuExpanded by remember { mutableStateOf(false) }
     var fetchingModels by remember { mutableStateOf(false) }
     var testStatus by remember(activeKeyId) { mutableStateOf<String?>(null) }
-    var testIsError by remember(activeKeyId) { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     var advancedExpanded by remember { mutableStateOf(false) }
     var showAddCustomDialog by remember { mutableStateOf(false) }
     var giphyKeyField by remember { mutableStateOf("") }
-    var giphySavedNotice by remember { mutableStateOf<String?>(null) }
     var showGiphyKey by remember { mutableStateOf(false) }
     var langMenuOpen by remember { mutableStateOf(false) }
 
@@ -109,13 +94,6 @@ fun AiSettingsScreen(
     LaunchedEffect(Unit) {
         giphyKeyField = container.settingsRepository.getGiphyKey()
     }
-
-    val activeEffectiveModel = ai.resolvedModelFor(
-        activeKeyId,
-        if (ai.activeProvider == AiProviderType.CUSTOM) {
-            ai.customProviders.firstOrNull { it.id == ai.activeCustomProviderId }?.modelId.orEmpty()
-        } else ai.activeProvider.defaultModel
-    )
 
     Column(
         modifier = Modifier
@@ -130,26 +108,21 @@ fun AiSettingsScreen(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text("AI & Services", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            OutlinedButton(
-                onClick = onOpenPlayground,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.height(40.dp)
-            ) {
+            OutlinedButton(onClick = onOpenPlayground) {
                 Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Playground", maxLines = 1)
+                Spacer(Modifier.width(4.dp))
+                Text("Playground")
             }
         }
 
-        // 1. Active Provider Selector (Uniform equal-width buttons!)
-        Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Active Provider Selector
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Active AI Provider", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(AiProviderType.GEMINI, AiProviderType.GROQ, AiProviderType.OPENROUTER).forEach { provider ->
-                        val selected = ai.activeProvider == provider
                         FilterChip(
-                            selected = selected,
+                            selected = ai.activeProvider == provider,
                             onClick = {
                                 scope.launch {
                                     container.settingsRepository.updateSettings {
@@ -157,18 +130,12 @@ fun AiSettingsScreen(
                                     }
                                 }
                             },
-                            label = {
-                                Text(
-                                    provider.displayName,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            modifier = Modifier.weight(1f).height(40.dp)
+                            label = { Text(provider.displayName) }
                         )
                     }
                 }
 
+                // Custom Providers list
                 if (ai.customProviders.isNotEmpty()) {
                     Text("Custom Providers", style = MaterialTheme.typography.labelLarge)
                     ai.customProviders.forEach { custom ->
@@ -187,8 +154,7 @@ fun AiSettingsScreen(
                                         }
                                     }
                                 },
-                                label = { Text("${custom.name} (${custom.baseUrl.take(24)})", maxLines = 1) },
-                                modifier = Modifier.weight(1f)
+                                label = { Text("${custom.name} (${custom.baseUrl.take(26)})") }
                             )
                             IconButton(onClick = {
                                 scope.launch {
@@ -211,21 +177,17 @@ fun AiSettingsScreen(
                     }
                 }
 
-                OutlinedButton(
-                    onClick = { showAddCustomDialog = true },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().height(44.dp)
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                OutlinedButton(onClick = { showAddCustomDialog = true }) {
+                    Icon(Icons.Rounded.Add, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("Add Custom OpenAI-Compatible Provider", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Add Custom OpenAI-Compatible Provider")
                 }
             }
         }
 
-        // 2. Provider Key + Recommended Models + Fetch + Manual + Test Connection
-        Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // API Key + Model Selection + Test Connection
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val providerLabel = if (ai.activeProvider == AiProviderType.CUSTOM) {
                     ai.customProviders.firstOrNull { it.id == ai.activeCustomProviderId }?.name ?: "Custom"
                 } else ai.activeProvider.displayName
@@ -236,13 +198,13 @@ fun AiSettingsScreen(
                     value = apiKeyField,
                     onValueChange = {
                         apiKeyField = it
-                        keySavedNotice = null
+                        scope.launch { container.settingsRepository.saveApiKey(activeKeyId, it) }
                     },
-                    label = { Text("$providerLabel API Key") },
+                    label = { Text("API Key (Encrypted in Android Keystore)") },
                     supportingText = {
-                        Text(
-                            keySavedNotice ?: if (apiKeyField.isNotBlank()) "Masked: ${container.crypto.maskKey(apiKeyField)}" else "Paste your key and tap Save Key"
-                        )
+                        if (apiKeyField.isNotBlank() && !showApiKey) {
+                            Text("Saved: ${container.crypto.maskKey(apiKeyField)}")
+                        }
                     },
                     visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
@@ -254,141 +216,44 @@ fun AiSettingsScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Button(
-                    onClick = {
-                        scope.launch {
-                            container.settingsRepository.saveApiKey(activeKeyId, apiKeyField.trim())
-                            val check = container.settingsRepository.getApiKey(activeKeyId)
-                            keySavedNotice = if (apiKeyField.isBlank()) "Key cleared"
-                            else if (check.isNotBlank()) "Saved & encrypted in Android Keystore"
-                            else "Failed to save key — please retry"
-                        }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().height(44.dp)
-                ) {
-                    Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Save API Key")
-                }
-
-                // Quick Recommended Model Chips
-                val recommended = recommendedModelsFor(ai.activeProvider)
-                if (recommended.isNotEmpty()) {
-                    Text("Recommended Models (Active: $activeEffectiveModel)", style = MaterialTheme.typography.labelLarge)
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        recommended.forEach { modelId ->
-                            FilterChip(
-                                selected = activeEffectiveModel == modelId,
-                                onClick = {
-                                    manualModelField = ""
-                                    scope.launch {
-                                        container.settingsRepository.updateSettings {
-                                            it.copy(
-                                                ai = it.ai.copy(
-                                                    selectedModels = it.ai.selectedModels + (activeKeyId to modelId),
-                                                    manualModels = it.ai.manualModels - activeKeyId
-                                                )
-                                            )
-                                        }
-                                    }
-                                },
-                                label = { Text(modelId, maxLines = 1) }
-                            )
-                        }
-                    }
-                }
-
-                // Equal-width Fetch Models & Test Connection row!
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Fetch models + searchable dropdown
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(
                         onClick = {
                             scope.launch {
                                 fetchingModels = true
                                 testStatus = null
-                                // Always persist current text box before fetching
-                                if (apiKeyField.isNotBlank()) {
-                                    container.settingsRepository.saveApiKey(activeKeyId, apiKeyField.trim())
-                                }
                                 val cfg = container.aiProviderRouter.resolveConfig()
                                 when (val res = container.aiProviderRouter.fetchModels(cfg)) {
                                     is AiResult.Success -> {
                                         fetchedModels = res.data
                                         modelMenuExpanded = true
-                                        testIsError = false
-                                        testStatus = "Loaded ${res.data.size} models. Pick one from the dropdown."
+                                        testStatus = "Loaded ${res.data.size} models."
                                     }
-                                    is AiResult.Failure -> {
-                                        testIsError = true
-                                        testStatus = res.error.message
-                                    }
+                                    is AiResult.Failure -> testStatus = res.error.message
                                 }
                                 fetchingModels = false
                             }
                         },
-                        enabled = !fetchingModels,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f).height(46.dp)
+                        enabled = !fetchingModels
                     ) {
                         if (fetchingModels) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(6.dp))
                         }
-                        Text("Fetch Models", maxLines = 1)
+                        Text("Fetch Models")
                     }
 
-                    Button(
-                        onClick = {
-                            scope.launch {
-                                testing = true
-                                testStatus = null
-                                if (apiKeyField.isNotBlank()) {
-                                    container.settingsRepository.saveApiKey(activeKeyId, apiKeyField.trim())
-                                }
-                                val cfg = container.aiProviderRouter.resolveConfig()
-                                when (val res = container.aiProviderRouter.testConnection(cfg)) {
-                                    is AiResult.Success -> {
-                                        testIsError = false
-                                        testStatus = "Connected (${res.latencyMs} ms) — Model: ${cfg.modelId}"
-                                    }
-                                    is AiResult.Failure -> {
-                                        testIsError = true
-                                        testStatus = res.error.message
-                                    }
-                                }
-                                testing = false
-                            }
-                        },
-                        enabled = !testing,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f).height(46.dp)
-                    ) {
-                        if (testing) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                            Spacer(Modifier.width(6.dp))
-                        }
-                        Text("Test Connection", maxLines = 1)
-                    }
-                }
-
-                // Fetched Models Dropdown
-                if (fetchedModels.isNotEmpty()) {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(
-                            onClick = { modelMenuExpanded = true },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth().height(44.dp)
-                        ) {
-                            Text("Selected Model: $activeEffectiveModel ▾", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Box {
+                        val selectedModel = ai.selectedModels[activeKeyId] ?: ai.activeProvider.defaultModel
+                        TextButton(onClick = { if (fetchedModels.isNotEmpty()) modelMenuExpanded = true }) {
+                            Text(selectedModel.ifBlank { "Pick model" }, maxLines = 1)
                         }
                         DropdownMenu(expanded = modelMenuExpanded, onDismissRequest = { modelMenuExpanded = false }) {
                             OutlinedTextField(
                                 value = modelSearch,
                                 onValueChange = { modelSearch = it },
-                                placeholder = { Text("Search models…") },
+                                placeholder = { Text("Filter models…") },
                                 singleLine = true,
                                 modifier = Modifier.padding(8.dp)
                             )
@@ -399,15 +264,9 @@ fun AiSettingsScreen(
                                     text = { Text(model.displayName) },
                                     onClick = {
                                         modelMenuExpanded = false
-                                        manualModelField = ""
                                         scope.launch {
                                             container.settingsRepository.updateSettings {
-                                                it.copy(
-                                                    ai = it.ai.copy(
-                                                        selectedModels = it.ai.selectedModels + (activeKeyId to model.id),
-                                                        manualModels = it.ai.manualModels - activeKeyId
-                                                    )
-                                                )
+                                                it.copy(ai = it.ai.copy(selectedModels = it.ai.selectedModels + (activeKeyId to model.id)))
                                             }
                                         }
                                     }
@@ -417,42 +276,52 @@ fun AiSettingsScreen(
                     }
                 }
 
-                // Manual Model ID override
+                // Manual Model ID (always wins if filled)
                 OutlinedTextField(
                     value = manualModelField,
                     onValueChange = { value ->
                         manualModelField = value
                         scope.launch {
                             container.settingsRepository.updateSettings {
-                                it.copy(ai = it.ai.copy(manualModels = it.ai.manualModels + (activeKeyId to value.trim())))
+                                it.copy(ai = it.ai.copy(manualModels = it.ai.manualModels + (activeKeyId to value)))
                             }
                         }
                     },
-                    label = { Text("Manual Model ID (optional override)") },
-                    placeholder = { Text(ai.activeProvider.defaultModel.ifBlank { "e.g. gemini-2.5-flash" }) },
+                    label = { Text("Manual Model ID (overrides dropdown if filled)") },
+                    placeholder = { Text(ai.activeProvider.defaultModel.ifBlank { "e.g. gpt-4o-mini" }) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // Clear status / error box
-                testStatus?.let { status ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (testIsError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer
-                        )
+                // Test Connection
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                testing = true
+                                testStatus = null
+                                val cfg = container.aiProviderRouter.resolveConfig()
+                                testStatus = when (val res = container.aiProviderRouter.testConnection(cfg)) {
+                                    is AiResult.Success -> "Connected (${res.latencyMs} ms) — ${res.data.take(24)}"
+                                    is AiResult.Failure -> "Error: ${res.error.message}"
+                                }
+                                testing = false
+                            }
+                        },
+                        enabled = !testing
                     ) {
-                        Text(
-                            text = status,
-                            color = if (testIsError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(12.dp)
-                        )
+                        if (testing) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text("Test Connection")
                     }
                 }
+                testStatus?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
 
-                // Collapsible Advanced
+                // Collapsible Advanced (Temperature + Max Tokens)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -479,12 +348,12 @@ fun AiSettingsScreen(
                         OutlinedTextField(
                             value = ai.maxTokens.toString(),
                             onValueChange = { raw ->
-                                val parsed = raw.filter { it.isDigit() }.toIntOrNull()?.coerceIn(128, 4096) ?: return@OutlinedTextField
+                                val parsed = raw.filter { it.isDigit() }.toIntOrNull()?.coerceIn(64, 4096) ?: return@OutlinedTextField
                                 scope.launch {
                                     container.settingsRepository.updateSettings { it.copy(ai = it.ai.copy(maxTokens = parsed)) }
                                 }
                             },
-                            label = { Text("Max Tokens (128 – 4096)") },
+                            label = { Text("Max Tokens (64 – 4096)") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -493,17 +362,13 @@ fun AiSettingsScreen(
             }
         }
 
-        // 3. Translate Defaults
-        Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Translation Defaults
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Translate Defaults", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
-                        onClick = { langMenuOpen = true },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().height(44.dp)
-                    ) {
-                        Text("Target Language: ${ai.translateTarget.displayName} ▾")
+                Box {
+                    OutlinedButton(onClick = { langMenuOpen = true }) {
+                        Text("Target Language: ${ai.translateTarget.displayName}")
                     }
                     DropdownMenu(expanded = langMenuOpen, onDismissRequest = { langMenuOpen = false }) {
                         TranslateLanguage.entries.forEach { lang ->
@@ -521,7 +386,7 @@ fun AiSettingsScreen(
                 }
                 if (ai.translateTarget == TranslateLanguage.HINDI) {
                     Text("Hindi Output Script", style = MaterialTheme.typography.labelLarge)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         HindiScript.entries.forEach { script ->
                             FilterChip(
                                 selected = ai.hindiScript == script,
@@ -530,8 +395,7 @@ fun AiSettingsScreen(
                                         container.settingsRepository.updateSettings { it.copy(ai = it.ai.copy(hindiScript = script)) }
                                     }
                                 },
-                                label = { Text(script.label, maxLines = 1) },
-                                modifier = Modifier.weight(1f).height(40.dp)
+                                label = { Text(script.label) }
                             )
                         }
                     }
@@ -539,18 +403,17 @@ fun AiSettingsScreen(
             }
         }
 
-        // 4. Giphy API Key
-        Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Giphy API Key
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Giphy GIF Search", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 OutlinedTextField(
                     value = giphyKeyField,
                     onValueChange = {
                         giphyKeyField = it
-                        giphySavedNotice = null
+                        scope.launch { container.settingsRepository.saveGiphyKey(it) }
                     },
                     label = { Text("Giphy API Key (Optional)") },
-                    supportingText = { giphySavedNotice?.let { Text(it) } },
                     visualTransformation = if (showGiphyKey) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
                         IconButton(onClick = { showGiphyKey = !showGiphyKey }) {
@@ -560,16 +423,6 @@ fun AiSettingsScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedButton(
-                    onClick = {
-                        scope.launch {
-                            container.settingsRepository.saveGiphyKey(giphyKeyField.trim())
-                            giphySavedNotice = if (giphyKeyField.isBlank()) "Giphy key cleared" else "Giphy key saved!"
-                        }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().height(44.dp)
-                ) { Text("Save Giphy Key") }
             }
         }
     }
@@ -615,10 +468,10 @@ private fun AddCustomProviderDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Provider Name") }, singleLine = true)
-                OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it }, label = { Text("Base URL (https://.../v1)") }, singleLine = true)
+                OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it }, label = { Text("Base URL (e.g. https://api.example.com/v1)") }, singleLine = true)
                 OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, label = { Text("API Key") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
                 OutlinedTextField(value = model, onValueChange = { model = it }, label = { Text("Default Model ID") }, singleLine = true)
-                OutlinedTextField(value = extraHeaderLine, onValueChange = { extraHeaderLine = it }, label = { Text("Extra Headers (Key:Value)") }, singleLine = true)
+                OutlinedTextField(value = extraHeaderLine, onValueChange = { extraHeaderLine = it }, label = { Text("Extra Headers (Key:Value, optional)") }, singleLine = true)
             }
         },
         confirmButton = {

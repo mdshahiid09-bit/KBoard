@@ -442,7 +442,7 @@ class ImeController(
         val selected = ic.getSelectedText(0)?.toString()
         if (!selected.isNullOrEmpty()) return selected to true
         val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString()
-        if (!extracted.isNullOrEmpty()) return extracted to false
+        if (extracted != null) return extracted to false
         val before = ic.getTextBeforeCursor(5000, 0)?.toString().orEmpty()
         val after = ic.getTextAfterCursor(5000, 0)?.toString().orEmpty()
         return (before + after) to false
@@ -455,7 +455,7 @@ class ImeController(
             ic.commitText(newText, 1)
         } else {
             val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
-            if (extracted != null && extracted.text.isNotEmpty()) {
+            if (extracted != null) {
                 ic.beginBatchEdit()
                 ic.setSelection(0, extracted.text.length)
                 ic.commitText(newText, 1)

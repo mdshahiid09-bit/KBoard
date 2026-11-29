@@ -25,16 +25,10 @@ class KeystoreCrypto {
         private const val PBKDF2_ITERATIONS = 120_000
     }
 
-    @Synchronized
-    private fun getOrCreateSecretKey(forceRecreate: Boolean = false): SecretKey {
+    private fun getOrCreateSecretKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        if (forceRecreate && keyStore.containsAlias(KEY_ALIAS)) {
-            runCatching { keyStore.deleteEntry(KEY_ALIAS) }
-        }
-        if (!forceRecreate && keyStore.containsAlias(KEY_ALIAS)) {
-            val existing = runCatching { keyStore.getKey(KEY_ALIAS, null) as? SecretKey }.getOrNull()
-            if (existing != null) return existing
-        }
+        val existing = keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry
+        if (existing != null) return existing.secretKey
 
         val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         val spec = KeyGenParameterSpec.Builder(
@@ -49,32 +43,22 @@ class KeystoreCrypto {
         return keyGenerator.generateKey()
     }
 
-    @Synchronized
     fun encrypt(plaintext: String): String {
         if (plaintext.isEmpty()) return ""
         return try {
-            doEncrypt(plaintext, getOrCreateSecretKey(false))
+            val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+            val iv = cipher.iv
+            val ciphertext = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+            val combined = ByteArray(iv.size + ciphertext.size)
+            System.arraycopy(iv, 0, combined, 0, iv.size)
+            System.arraycopy(ciphertext, 0, combined, iv.size, ciphertext.size)
+            Base64.encodeToString(combined, Base64.NO_WRAP)
         } catch (_: Exception) {
-            try {
-                doEncrypt(plaintext, getOrCreateSecretKey(true))
-            } catch (_: Exception) {
-                ""
-            }
+            ""
         }
     }
 
-    private fun doEncrypt(plaintext: String, key: SecretKey): String {
-        val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, key)
-        val iv = cipher.iv
-        val ciphertext = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
-        val combined = ByteArray(iv.size + ciphertext.size)
-        System.arraycopy(iv, 0, combined, 0, iv.size)
-        System.arraycopy(ciphertext, 0, combined, iv.size, ciphertext.size)
-        return Base64.encodeToString(combined, Base64.NO_WRAP)
-    }
-
-    @Synchronized
     fun decrypt(encoded: String): String {
         if (encoded.isEmpty()) return ""
         return try {
@@ -83,7 +67,7 @@ class KeystoreCrypto {
             val iv = combined.copyOfRange(0, GCM_IV_LENGTH)
             val ciphertext = combined.copyOfRange(GCM_IV_LENGTH, combined.size)
             val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(false), GCMParameterSpec(GCM_TAG_BITS, iv))
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
             String(cipher.doFinal(ciphertext), Charsets.UTF_8)
         } catch (_: Exception) {
             ""
@@ -127,6 +111,6 @@ class KeystoreCrypto {
     fun maskKey(raw: String): String {
         if (raw.isBlank()) return ""
         if (raw.length <= 4) return "••••"
-        return "•".repeat((raw.length - 4).coerceAtMost(14)) + raw.takeLast(4)
+        return "•".repeat((raw.length - 4).coerceAtMost(16)) + raw.takeLast(4)
     }
 }

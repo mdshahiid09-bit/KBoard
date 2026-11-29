@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,11 +28,13 @@ import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
 import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.KeyboardCapslock
+import androidx.compose.material.icons.rounded.SpaceBar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -39,11 +43,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,7 +63,6 @@ import com.kboard.shahid.app.ime.ShiftState
 import com.kboard.shahid.app.ui.theme.KeyboardPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 
 @Composable
 fun KeyGrid(
@@ -89,11 +91,7 @@ fun KeyGrid(
         }
     }
 
-    val baseHeight = keyboardHeight.keyHeightDp
-    val letterRowHeight = if (page == KeyboardPage.QWERTY && showNumberRow) (baseHeight - 3).coerceAtLeast(36).dp else baseHeight.dp
-    val numberRowHeight = (baseHeight - 10).coerceAtLeast(32).dp
-    val bottomRowHeight = (baseHeight - 1).coerceAtLeast(40).dp
-
+    val keyHeight = keyboardHeight.keyHeightDp.dp
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -101,13 +99,6 @@ fun KeyGrid(
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         rows.forEachIndexed { rowIdx, row ->
-            val isNumberRow = page == KeyboardPage.QWERTY && showNumberRow && rowIdx == 0
-            val isBottomRow = rowIdx == rows.lastIndex
-            val rowHeight = when {
-                isNumberRow -> numberRowHeight
-                isBottomRow -> bottomRowHeight
-                else -> letterRowHeight
-            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -122,7 +113,7 @@ fun KeyGrid(
                             spec = keySpec,
                             shiftState = shiftState,
                             isQwerty = page == KeyboardPage.QWERTY,
-                            height = rowHeight,
+                            height = keyHeight,
                             longPressDelayMs = longPressDelayMs,
                             showKeyPreview = showKeyPreview,
                             themeSettings = themeSettings,
@@ -146,7 +137,7 @@ private fun KeyCap(
     spec: KeySpec,
     shiftState: ShiftState,
     isQwerty: Boolean,
-    height: Dp,
+    height: androidx.compose.ui.unit.Dp,
     longPressDelayMs: Int,
     showKeyPreview: Boolean,
     themeSettings: ThemeSettings,
@@ -161,9 +152,10 @@ private fun KeyCap(
     val scope = rememberCoroutineScope()
     var isPressed by remember { mutableStateOf(false) }
     var showAlternates by remember { mutableStateOf(false) }
+    var dragAccumulator by remember { mutableFloatStateOf(0f) }
 
     val scale by animateFloatAsState(
-        targetValue = if (isPressed && themeSettings.keyBounceEnabled && !reduceAnimations) 0.93f else 1f,
+        targetValue = if (isPressed && themeSettings.keyBounceEnabled && !reduceAnimations) 0.92f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessHigh),
         label = "keyScale"
     )
@@ -189,7 +181,7 @@ private fun KeyCap(
     }
     val keyBg = when {
         themeSettings.keyShape == KeyShape.BORDERLESS && !isEnter && !isShiftActive -> Color.Transparent
-        isPressed && themeSettings.keyGlowEnabled -> rawBg.copy(alpha = (alpha + 0.14f).coerceAtMost(1f))
+        isPressed && themeSettings.keyGlowEnabled -> rawBg.copy(alpha = (alpha + 0.12f).coerceAtMost(1f))
         else -> rawBg.copy(alpha = alpha)
     }
     val fgColor = if (isEnter || isShiftActive) palette.accentText else palette.keyText
@@ -208,45 +200,40 @@ private fun KeyCap(
         contentAlignment = Alignment.Center
     ) {
         val gestureModifier = when (spec.type) {
-            // Single unified gesture for Space: clean tap = space, horizontal drag = cursor slide!
-            KeyType.SPACE -> Modifier.pointerInput(spec) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    isPressed = true
-                    var totalDragX = 0f
-                    var stepAccum = 0f
-                    var didSlide = false
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
-                            break
-                        }
-                        val dx = change.positionChange().x
-                        if (dx != 0f) {
-                            totalDragX += dx
-                            if (abs(totalDragX) > 22f) {
-                                didSlide = true
-                                stepAccum += dx
-                                val stepPx = 28f
-                                while (stepAccum >= stepPx) {
-                                    onCursorSlide(1)
-                                    stepAccum -= stepPx
-                                }
-                                while (stepAccum <= -stepPx) {
-                                    onCursorSlide(-1)
-                                    stepAccum += stepPx
-                                }
-                                change.consume()
+            KeyType.SPACE -> Modifier
+                .pointerInput(spec) {
+                    detectHorizontalDragGestures(
+                        onDragStart = {
+                            isPressed = true
+                            dragAccumulator = 0f
+                        },
+                        onDragEnd = { isPressed = false },
+                        onDragCancel = { isPressed = false },
+                        onHorizontalDrag = { _, dragAmount ->
+                            dragAccumulator += dragAmount
+                            val stepPx = 28f
+                            while (dragAccumulator >= stepPx) {
+                                onCursorSlide(1)
+                                dragAccumulator -= stepPx
+                            }
+                            while (dragAccumulator <= -stepPx) {
+                                onCursorSlide(-1)
+                                dragAccumulator += stepPx
                             }
                         }
-                    }
-                    isPressed = false
-                    if (!didSlide) {
-                        onPress()
+                    )
+                }
+                .pointerInput(spec) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        isPressed = true
+                        val up = waitForUpOrCancellation()
+                        isPressed = false
+                        if (up != null && kotlin.math.abs(dragAccumulator) < 16f) {
+                            onPress()
+                        }
                     }
                 }
-            }
 
             KeyType.BACKSPACE -> Modifier.pointerInput(spec, longPressDelayMs) {
                 awaitEachGesture {
@@ -308,7 +295,7 @@ private fun KeyCap(
                     fontSize = 9.sp,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(top = 1.dp, end = 4.dp)
+                        .padding(top = 2.dp, end = 4.dp)
                 )
             }
 
@@ -317,40 +304,51 @@ private fun KeyCap(
                     imageVector = Icons.AutoMirrored.Rounded.Backspace,
                     contentDescription = "Backspace",
                     tint = fgColor,
-                    modifier = Modifier.height(19.dp)
+                    modifier = Modifier.height(20.dp)
                 )
                 KeyType.SHIFT -> Icon(
                     imageVector = Icons.Rounded.KeyboardCapslock,
                     contentDescription = if (shiftState == ShiftState.CAPS_LOCK) "Caps Lock" else "Shift",
                     tint = fgColor,
-                    modifier = Modifier.height(21.dp)
+                    modifier = Modifier.height(22.dp)
                 )
                 KeyType.EMOJI -> Icon(
                     imageVector = Icons.Rounded.EmojiEmotions,
                     contentDescription = "Emoji",
                     tint = fgColor,
-                    modifier = Modifier.height(19.dp)
+                    modifier = Modifier.height(20.dp)
                 )
-                KeyType.SPACE -> Text(
-                    text = "English • KBoard",
-                    color = palette.subText.copy(alpha = 0.8f),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1
-                )
+                KeyType.SPACE -> Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SpaceBar,
+                        contentDescription = "Space",
+                        tint = palette.subText.copy(alpha = 0.7f),
+                        modifier = Modifier.height(16.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "KBoard",
+                        color = palette.subText.copy(alpha = 0.65f),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
                 KeyType.ENTER -> {
                     if (spec.label == "↵") {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.KeyboardReturn,
                             contentDescription = "Enter",
                             tint = fgColor,
-                            modifier = Modifier.height(19.dp)
+                            modifier = Modifier.height(20.dp)
                         )
                     } else {
                         Text(
                             text = spec.label,
                             color = fgColor,
-                            fontSize = 12.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1
                         )
@@ -359,7 +357,7 @@ private fun KeyCap(
                 else -> Text(
                     text = displayLabel,
                     color = fgColor,
-                    fontSize = if (spec.type == KeyType.CHARACTER && spec.label.length == 1) 18.sp else 12.sp,
+                    fontSize = if (spec.type == KeyType.CHARACTER && spec.label.length == 1) 19.sp else 13.sp,
                     fontWeight = if (isSpecial) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1
                 )
@@ -369,7 +367,7 @@ private fun KeyCap(
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 3.dp)
+                        .padding(bottom = 4.dp)
                         .width(14.dp)
                         .height(2.5.dp)
                         .clip(RoundedCornerShape(2.dp))
@@ -378,10 +376,11 @@ private fun KeyCap(
             }
         }
 
+        // Key preview popup on press
         if (isPressed && showKeyPreview && spec.type == KeyType.CHARACTER && !showAlternates) {
             Popup(
                 alignment = Alignment.TopCenter,
-                offset = IntOffset(0, -125),
+                offset = IntOffset(0, -135),
                 properties = PopupProperties(focusable = false)
             ) {
                 Surface(
@@ -391,14 +390,14 @@ private fun KeyCap(
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(44.dp)
-                            .height(48.dp),
+                            .width(46.dp)
+                            .height(52.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = displayLabel,
                             color = palette.accentText,
-                            fontSize = 22.sp,
+                            fontSize = 24.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -406,10 +405,11 @@ private fun KeyCap(
             }
         }
 
+        // Long-press alternates popup
         if (showAlternates && spec.alternates.isNotEmpty()) {
             Popup(
                 alignment = Alignment.TopCenter,
-                offset = IntOffset(0, -115),
+                offset = IntOffset(0, -125),
                 onDismissRequest = { showAlternates = false },
                 properties = PopupProperties(focusable = true)
             ) {
